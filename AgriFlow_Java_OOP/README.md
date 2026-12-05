@@ -25,3 +25,15 @@ Frontend memakai JavaScript ES modules. `Frontend/index.html` memuat `js/app.js`
 3. Fungsi AI masih simulasi. Integrasi AI sungguhan memerlukan API dan implementasi request ke layanan AI.
 4. Diagram tidak menampilkan seluruh detail aturan bisnis, sehingga beberapa detail teknis (misalnya enum status pesanan dan validasi jumlah stok) ditambahkan sebagai pelengkap agar contoh dapat dijalankan.
 5. Password hanya contoh untuk pembelajaran. Aplikasi nyata harus menyimpan password dalam bentuk hash, bukan teks biasa.
+
+
+## Menghubungkan Frontend dan Backend (REST API)
+
+1. Buka terminal di folder `Backend`.
+2. Kompilasi: `javac -d out -sourcepath src src/agriflow/api/ApiServer.java`
+3. Jalankan API: `java -cp out agriflow.api.ApiServer`
+4. Tes `http://127.0.0.1:8090/api/health` dan `http://127.0.0.1:8090/api/produk`.
+5. Biarkan terminal API tetap berjalan. Buka `Frontend/index.html` dengan Live Server.
+6. Frontend mengambil daftar produk dari endpoint Java `/api/produk`.
+
+Tahap integrasi ini menghubungkan pembacaan data produk (GET). Data awal produk dikelola oleh proses Java dan masih berada di memori, sehingga akan kembali ke data awal ketika API dimatikan. Fitur tambah/hapus produk, modul lain, dan database belum dihubungkan; itu menjadi tahap berikutnya.
