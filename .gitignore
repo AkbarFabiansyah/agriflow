@@ -1,0 +1,26 @@
+﻿# Database lokal
+*.db
+*.db-shm
+*.db-wal
+
+# Hasil kompilasi Java
+Backend/out/
+*.class
+
+# File rahasia
+.env
+.env.*
+!.env.example
+
+# File backup
+*.bak
+*.backup
+
+# Editor dan sistem
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Dependencies
+node_modules/
