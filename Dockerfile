@@ -16,7 +16,7 @@ WORKDIR /app
 
 COPY --from=build /app/out ./out
 COPY Backend/lib/sqlite-jdbc-3.54.1.0.jar ./lib/sqlite-jdbc.jar
-COPY database/agriflow-demo.db ./database/agriflow-demo.db
+COPY database/agriflow.db ./database/agriflow.db
 
 ENV HOST=0.0.0.0
 ENV AGRIFLOW_DB_PATH=/tmp/agriflow.db
@@ -25,4 +25,4 @@ ENV GEMINI_MODEL=gemini-3.8-flash
 
 EXPOSE 10000
 
-CMD ["sh", "-c", "mkdir -p /tmp/agriflow-uploads && cp /app/database/agriflow-demo.db /tmp/agriflow.db && exec java -Xms32m -Xmx128m -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=24m -XX:+UseSerialGC -Xss256k -cp out:lib/sqlite-jdbc.jar agriflow.api.ApiServer"]
+CMD ["sh", "-c", "mkdir -p /tmp/agriflow-uploads && cp /app/database/agriflow.db /tmp/agriflow.db && exec java -Xms32m -Xmx128m -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=24m -XX:+UseSerialGC -Xss256k -cp out:lib/sqlite-jdbc.jar agriflow.api.ApiServer"]
