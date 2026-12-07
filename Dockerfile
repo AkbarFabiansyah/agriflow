@@ -16,7 +16,7 @@ WORKDIR /app
 
 COPY --from=build /app/out ./out
 COPY Backend/lib/sqlite-jdbc-3.54.1.0.jar ./lib/sqlite-jdbc.jar
-COPY database/agriflow.db ./database/agriflow.db
+COPY database/agriflow-deploy.db ./database/agriflow.db
 
 # Siapkan izin akses
 RUN chmod 1777 /tmp \
