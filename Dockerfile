@@ -24,4 +24,4 @@ ENV GEMINI_MODEL=gemini-3.8-flash
 
 EXPOSE 10000
 
-CMD ["java", "-Xms64m", "-Xmx256m", "-XX:MaxMetaspaceSize=128m", "-cp", "out:lib/sqlite-jdbc.jar", "agriflow.api.ApiServer"]
+CMD ["java", "-Xms32m", "-Xmx128m", "-XX:MaxMetaspaceSize=64m", "-XX:ReservedCodeCacheSize=24m", "-XX:+UseSerialGC", "-Xss256k", "-cp", "out:lib/sqlite-jdbc.jar", "agriflow.api.ApiServer"]
