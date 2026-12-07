@@ -1,0 +1,796 @@
+
+package agriflow.api;
+
+import agriflow.auth.AuthService;
+import agriflow.auth.UserRepository;
+import agriflow.model.Role;
+import agriflow.model.User;
+import agriflow.model.Produk;
+import agriflow.repository.ProdukRepository;
+
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+
+public class ApiServer {
+
+    // =========================================
+    // AUTENTIKASI DAN REPOSITORY
+    // =========================================
+
+    private static final UserRepository userRepository =
+            new UserRepository();
+
+    private static final AuthService authService =
+            new AuthService(userRepository);
+
+    private static final ProdukRepository produkRepository =
+            new ProdukRepository();
+
+    // =========================================
+    // MAIN SERVER
+    // =========================================
+
+    public static void main(String[] args) throws IOException {
+
+        HttpServer server = HttpServer.create(
+                new InetSocketAddress("127.0.0.1", 8090),
+                0
+        );
+
+        // =====================================
+        // HEALTH CHECK
+        // =====================================
+
+        server.createContext("/api/health", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            sendJson(
+                    exchange,
+                    200,
+                    "{\"status\":\"ok\",\"message\":\"AgriFlow API aktif\"}"
+            );
+        });
+
+        // =====================================
+        // LOGIN
+        // =====================================
+
+        server.createContext("/api/auth/login", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            if (!"POST".equalsIgnoreCase(
+                    exchange.getRequestMethod()
+            )) {
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
+                return;
+            }
+
+            try {
+
+                String body = bacaRequest(exchange);
+
+                String email = ambilString(body, "email");
+                String password = ambilString(body, "password");
+
+                String token = authService.login(email, password);
+
+                if (token == null) {
+                    sendJson(exchange, 401,
+                            "{\"error\":\"Email atau password salah\"}");
+                    return;
+                }
+
+                UserRepository.Account account =
+                        authService.getAuthenticatedAccount(token);
+
+                sendJson(
+                        exchange,
+                        200,
+                        "{"
+                        + "\"message\":\"Login berhasil\","
+                        + "\"token\":\"" + escape(token) + "\","
+                        + "\"user\":" + jsonUser(account)
+                        + "}"
+                );
+
+            } catch (Exception e) {
+
+                sendJson(exchange, 400,
+                        "{\"error\":\"Permintaan login tidak valid\"}");
+            }
+        });
+
+        // =====================================
+        // REGISTRASI
+        // =====================================
+
+        server.createContext("/api/auth/register", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            if (!"POST".equalsIgnoreCase(
+                    exchange.getRequestMethod()
+            )) {
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
+                return;
+            }
+
+            try {
+
+                String body = bacaRequest(exchange);
+
+                String nama = ambilString(body, "nama");
+                String email = ambilString(body, "email");
+                String password = ambilString(body, "password");
+
+                String roleText = ambilString(body, "role")
+                        .trim()
+                        .toUpperCase();
+
+                String alamat = ambilString(body, "alamat");
+                String kontak = ambilString(body, "kontak");
+
+                Role role;
+
+                if ("PETANI".equals(roleText)) {
+
+                    role = Role.PETANI;
+
+                } else if (
+                        "KONSUMEN".equals(roleText)
+                        || "PEMBELI".equals(roleText)
+                ) {
+
+                    role = Role.KONSUMEN;
+
+                } else {
+
+                    sendJson(exchange, 403,
+                            "{\"error\":\"Role tidak diizinkan untuk registrasi publik\"}");
+                    return;
+                }
+
+                authService.registerPublic(
+                        nama,
+                        email,
+                        password,
+                        role,
+                        alamat,
+                        kontak
+                );
+
+                String token = authService.login(email, password);
+
+                if (token == null) {
+
+                    sendJson(exchange, 500,
+                            "{\"error\":\"Registrasi berhasil, tetapi login otomatis gagal\"}");
+                    return;
+                }
+
+                UserRepository.Account account =
+                        authService.getAuthenticatedAccount(token);
+
+                sendJson(
+                        exchange,
+                        201,
+                        "{"
+                        + "\"message\":\"Registrasi berhasil\","
+                        + "\"token\":\"" + escape(token) + "\","
+                        + "\"user\":" + jsonUser(account)
+                        + "}"
+                );
+
+            } catch (IllegalArgumentException e) {
+
+                sendJson(exchange, 400,
+                        "{\"error\":\"" + escape(e.getMessage()) + "\"}");
+
+            } catch (SecurityException e) {
+
+                sendJson(exchange, 403,
+                        "{\"error\":\"Registrasi tidak diizinkan\"}");
+
+            } catch (Exception e) {
+
+                sendJson(exchange, 400,
+                        "{\"error\":\"Registrasi gagal. Periksa data yang dikirim.\"}");
+            }
+        });
+
+        // =====================================
+        // CEK SESI LOGIN
+        // =====================================
+
+        server.createContext("/api/auth/me", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            if (!"GET".equalsIgnoreCase(
+                    exchange.getRequestMethod()
+            )) {
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
+                return;
+            }
+
+            String token = ambilToken(exchange);
+
+            UserRepository.Account account =
+                    authService.getAuthenticatedAccount(token);
+
+            if (account == null) {
+
+                sendJson(exchange, 401,
+                        "{\"error\":\"Sesi tidak valid atau sudah berakhir\"}");
+                return;
+            }
+
+            sendJson(
+                    exchange,
+                    200,
+                    "{\"user\":" + jsonUser(account) + "}"
+            );
+        });
+
+        // =====================================
+        // LOGOUT
+        // =====================================
+
+        server.createContext("/api/auth/logout", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            if (!"POST".equalsIgnoreCase(
+                    exchange.getRequestMethod()
+            )) {
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
+                return;
+            }
+
+            String token = ambilToken(exchange);
+
+            if (token.isBlank()) {
+
+                sendJson(exchange, 401,
+                        "{\"error\":\"Token tidak ditemukan\"}");
+                return;
+            }
+
+            authService.logout(token);
+
+            sendJson(exchange, 200,
+                    "{\"message\":\"Logout berhasil\"}");
+        });
+
+        // =====================================
+        // PRODUK
+        // =====================================
+
+        server.createContext("/api/produk", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            try {
+
+                String method = exchange.getRequestMethod();
+
+                switch (method) {
+
+                    case "GET":
+                        getProduk(exchange);
+                        break;
+
+                    case "POST":
+                        tambahProduk(exchange);
+                        break;
+
+                    case "PUT":
+                        ubahProduk(exchange);
+                        break;
+
+                    case "DELETE":
+                        hapusProduk(exchange);
+                        break;
+
+                    default:
+                        sendJson(exchange, 405,
+                                "{\"error\":\"Method tidak didukung\"}");
+                }
+
+            } catch (SecurityException e) {
+
+                sendJson(exchange, 403,
+                        "{\"error\":\"Akses ditolak\"}");
+
+            } catch (IllegalArgumentException e) {
+
+                sendJson(exchange, 400,
+                        "{\"error\":\"" + escape(e.getMessage()) + "\"}");
+
+            } catch (Exception e) {
+
+                e.printStackTrace();
+
+                sendJson(exchange, 500,
+                        "{\"error\":\"Terjadi kesalahan pada server produk\"}");
+            }
+        });
+
+        server.setExecutor(null);
+        server.start();
+
+        System.out.println("==================================");
+        System.out.println("         AGRIFLOW JAVA API");
+        System.out.println("==================================");
+        System.out.println("Server : http://127.0.0.1:8090");
+        System.out.println("Health : http://127.0.0.1:8090/api/health");
+        System.out.println("Produk : http://127.0.0.1:8090/api/produk");
+        System.out.println("Login  : http://127.0.0.1:8090/api/auth/login");
+        System.out.println("==================================");
+    }
+
+    // =========================================
+    // AUTENTIKASI PETANI
+    // =========================================
+
+    private static UserRepository.Account wajibPetani(
+            HttpExchange exchange
+    ) {
+
+        String token = ambilToken(exchange);
+
+        UserRepository.Account account =
+                authService.getAuthenticatedAccount(token);
+
+        if (account == null) {
+            throw new SecurityException(
+                    "Silakan login terlebih dahulu."
+            );
+        }
+
+        if (account.getUser().getPeran() != Role.PETANI) {
+            throw new SecurityException(
+                    "Hanya petani yang dapat mengelola produk."
+            );
+        }
+
+        return account;
+    }
+
+    // =========================================
+    // GET PRODUK
+    // =========================================
+
+    private static void getProduk(
+            HttpExchange exchange
+    ) throws IOException {
+
+        if (!"GET".equalsIgnoreCase(
+                exchange.getRequestMethod()
+        )) {
+            sendJson(exchange, 405,
+                    "{\"error\":\"Method tidak didukung\"}");
+            return;
+        }
+
+        StringBuilder json = new StringBuilder("[");
+
+        var daftarProduk = produkRepository.ambilSemuaProduk();
+
+        for (int i = 0; i < daftarProduk.size(); i++) {
+
+            Produk produk = daftarProduk.get(i);
+
+            if (i > 0) {
+                json.append(",");
+            }
+
+            json.append(jsonProduk(produk));
+        }
+
+        json.append("]");
+
+        sendJson(exchange, 200, json.toString());
+    }
+
+    // =========================================
+    // TAMBAH PRODUK
+    // =========================================
+
+    private static void tambahProduk(
+            HttpExchange exchange
+    ) throws IOException {
+
+        UserRepository.Account account =
+                wajibPetani(exchange);
+
+        String body = bacaRequest(exchange);
+
+        String nama = ambilString(body, "namaProduk");
+        String kategori = ambilString(body, "kategori");
+        String kualitas = ambilString(body, "kualitas");
+        String satuan = ambilString(body, "satuan");
+
+        BigDecimal harga = new BigDecimal(
+                ambilAngka(body, "harga")
+        );
+
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
+
+        Produk produk = new Produk(
+                0,
+                petaniId,
+                nama,
+                kategori,
+                harga,
+                kualitas,
+                satuan,
+                null
+        );
+
+        Produk produkTersimpan =
+                produkRepository.tambahProduk(produk);
+
+        sendJson(
+                exchange,
+                201,
+                "{"
+                + "\"message\":\"Produk berhasil ditambahkan\","
+                + "\"id\":" + produkTersimpan.getId()
+                + "}"
+        );
+    }
+
+    // =========================================
+    // EDIT PRODUK
+    // =========================================
+
+    private static void ubahProduk(
+            HttpExchange exchange
+    ) throws IOException {
+
+        UserRepository.Account account =
+                wajibPetani(exchange);
+
+        long id = ambilId(exchange);
+
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
+
+        String body = bacaRequest(exchange);
+
+        String nama = ambilString(body, "namaProduk");
+        String kategori = ambilString(body, "kategori");
+        String kualitas = ambilString(body, "kualitas");
+        String satuan = ambilString(body, "satuan");
+
+        BigDecimal harga = new BigDecimal(
+                ambilAngka(body, "harga")
+        );
+
+        Produk produk = new Produk(
+                id,
+                petaniId,
+                nama,
+                kategori,
+                harga,
+                kualitas,
+                satuan,
+                null
+        );
+
+        boolean berhasil = produkRepository.ubahProduk(
+                id,
+                petaniId,
+                produk
+        );
+
+        if (!berhasil) {
+
+            sendJson(exchange, 404,
+                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}");
+            return;
+        }
+
+        sendJson(exchange, 200,
+                "{\"message\":\"Produk berhasil diubah\"}");
+    }
+
+    // =========================================
+    // HAPUS PRODUK
+    // =========================================
+
+    private static void hapusProduk(
+            HttpExchange exchange
+    ) throws IOException {
+
+        UserRepository.Account account =
+                wajibPetani(exchange);
+
+        long id = ambilId(exchange);
+
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
+
+        boolean berhasil = produkRepository.hapusProduk(
+                id,
+                petaniId
+        );
+
+        if (!berhasil) {
+
+            sendJson(exchange, 404,
+                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}");
+            return;
+        }
+
+        sendJson(exchange, 200,
+                "{\"message\":\"Produk berhasil dihapus\"}");
+    }
+
+    // =========================================
+    // SERIALISASI PRODUK
+    // =========================================
+
+    private static String jsonProduk(Produk produk) {
+
+        return "{"
+                + "\"id\":" + produk.getId() + ","
+                + "\"namaProduk\":\"" + escape(produk.getNamaProduk()) + "\","
+                + "\"kategori\":\"" + escape(produk.getKategori()) + "\","
+                + "\"harga\":" + produk.getHargaJual().toPlainString() + ","
+                + "\"kualitas\":\"" + escape(produk.getKualitas()) + "\","
+                + "\"satuan\":\"" + escape(produk.getSatuan()) + "\","
+                + "\"fotoPath\":\"" + escape(produk.getFotoPath()) + "\""
+                + "}";
+    }
+
+    // =========================================
+    // AMBIL ID PRODUK
+    // =========================================
+
+    private static long ambilId(HttpExchange exchange) {
+
+        String path = exchange.getRequestURI().getPath();
+
+        String[] bagian = path.split("/");
+
+        if (bagian.length < 4) {
+            throw new IllegalArgumentException(
+                    "ID produk tidak ditemukan."
+            );
+        }
+
+        try {
+            return Long.parseLong(bagian[3]);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(
+                    "ID produk tidak valid."
+            );
+        }
+    }
+
+    // =========================================
+    // BACA REQUEST BODY
+    // =========================================
+
+    private static String bacaRequest(
+            HttpExchange exchange
+    ) throws IOException {
+
+        return new String(
+                exchange.getRequestBody().readAllBytes(),
+                StandardCharsets.UTF_8
+        );
+    }
+
+    // =========================================
+    // AMBIL STRING JSON
+    // =========================================
+
+    private static String ambilString(
+            String json,
+            String key
+    ) {
+
+        String pola = "\"" + java.util.regex.Pattern.quote(key)
+                + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"";
+
+        java.util.regex.Pattern pattern =
+                java.util.regex.Pattern.compile(pola);
+
+        java.util.regex.Matcher matcher =
+                pattern.matcher(json);
+
+        if (!matcher.find()) {
+            return "";
+        }
+
+        return matcher.group(1)
+                .replace("\\\"", "\"")
+                .replace("\\\\", "\\")
+                .replace("\\n", "\n")
+                .replace("\\r", "\r")
+                .replace("\\t", "\t");
+    }
+
+    // =========================================
+    // AMBIL ANGKA JSON
+    // =========================================
+
+    private static String ambilAngka(
+            String json,
+            String key
+    ) {
+
+        String pola = "\"" + java.util.regex.Pattern.quote(key)
+                + "\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)";
+
+        java.util.regex.Pattern pattern =
+                java.util.regex.Pattern.compile(pola);
+
+        java.util.regex.Matcher matcher =
+                pattern.matcher(json);
+
+        if (!matcher.find()) {
+            throw new IllegalArgumentException(
+                    "Field angka tidak ditemukan: " + key
+            );
+        }
+
+        return matcher.group(1);
+    }
+
+    // =========================================
+    // ESCAPE JSON
+    // =========================================
+
+    private static String escape(String value) {
+
+        if (value == null) {
+            return "";
+        }
+
+        return value
+                .replace("\\", "\\\\")
+                .replace("\"", "\\\"")
+                .replace("\n", "\\n")
+                .replace("\r", "\\r")
+                .replace("\t", "\\t");
+    }
+
+    // =========================================
+    // SERIALISASI USER
+    // =========================================
+
+    private static String jsonUser(
+            UserRepository.Account account
+    ) {
+
+        User user = account.getUser();
+
+        return "{"
+                + "\"id\":" + user.getId() + ","
+                + "\"nama\":\"" + escape(user.getNama()) + "\","
+                + "\"email\":\"" + escape(user.getEmail()) + "\","
+                + "\"role\":\"" + user.getPeran().name() + "\""
+                + "}";
+    }
+
+    // =========================================
+    // AMBIL TOKEN
+    // =========================================
+
+    private static String ambilToken(
+            HttpExchange exchange
+    ) {
+
+        String authorization = exchange.getRequestHeaders()
+                .getFirst("Authorization");
+
+        if (authorization == null
+                || !authorization.startsWith("Bearer ")) {
+            return "";
+        }
+
+        return authorization.substring(7).trim();
+    }
+
+    // =========================================
+    // CORS
+    // =========================================
+
+    private static void addCors(HttpExchange exchange) {
+
+        Headers headers = exchange.getResponseHeaders();
+
+        headers.set("Access-Control-Allow-Origin", "*");
+
+        headers.set(
+                "Access-Control-Allow-Methods",
+                "GET, POST, PUT, DELETE, OPTIONS"
+        );
+
+        headers.set(
+                "Access-Control-Allow-Headers",
+                "Content-Type, Authorization"
+        );
+
+        headers.set(
+                "Content-Type",
+                "application/json; charset=UTF-8"
+        );
+    }
+
+    // =========================================
+    // HANDLE OPTIONS
+    // =========================================
+
+    private static boolean handleOptions(
+            HttpExchange exchange
+    ) throws IOException {
+
+        if ("OPTIONS".equalsIgnoreCase(
+                exchange.getRequestMethod()
+        )) {
+
+            exchange.sendResponseHeaders(204, -1);
+            exchange.close();
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // =========================================
+    // KIRIM JSON
+    // =========================================
+
+    private static void sendJson(
+            HttpExchange exchange,
+            int status,
+            String body
+    ) throws IOException {
+
+        byte[] bytes = body.getBytes(
+                StandardCharsets.UTF_8
+        );
+
+        exchange.sendResponseHeaders(
+                status,
+                bytes.length
+        );
+
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+}

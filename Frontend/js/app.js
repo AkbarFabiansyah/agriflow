@@ -12,7 +12,13 @@ import {
   Pembayaran
 } from "./models/Transaksi.js";
 
-const API_URL = "http://127.0.0.1:8090/api";
+const IS_LOCAL =
+  window.location.hostname === "localhost" ||
+  window.location.hostname === "127.0.0.1";
+
+const API_URL = IS_LOCAL
+  ? "http://127.0.0.1:8090/api"
+  : "https://URL-BACKEND-RENDER-KAMU.onrender.com/api";
 
 class AgriFlowApp {
 
@@ -21,6 +27,8 @@ class AgriFlowApp {
     this.token = sessionStorage.getItem("agriflow_token");
     this.cart = [];
     this.orders = [];
+    this.aiMessages = [];
+    this.aiLoading = false;
 
     this.data = {
       produk: [],
@@ -229,100 +237,7 @@ async tambahProdukAPI(dataProduk) {
         month: "long",
         year: "numeric"
       }).format(new Date());
-
-    // EVENT CHATBOT AGRIFLOW AI
-document.querySelector("#aiToggle").addEventListener("click", () => {
-    document.querySelector("#aiPanel").classList.toggle("hidden");
-});
-
-document.querySelector("#aiClose").addEventListener("click", () => {
-    document.querySelector("#aiPanel").classList.add("hidden");
-});
-
-document.querySelector("#aiForm").addEventListener("submit", e => {
-    this.sendAiMessage(e);
-});
-
   }
-
-
-// =========================================
-// AGRIFLOW AI CHATBOT
-// =========================================
-
-appendAiMessage(message, sender) {
-    const container = document.querySelector("#aiMessages");
-
-    const bubble = document.createElement("div");
-    bubble.className = `ai-message ai-${sender}`;
-    bubble.textContent = message;
-
-    container.appendChild(bubble);
-    container.scrollTop = container.scrollHeight;
-
-    return bubble;
-}
-
-async sendAiMessage(e) {
-    e.preventDefault();
-
-    const input = document.querySelector("#aiInput");
-    const button = document.querySelector("#aiForm button");
-    const pesan = input.value.trim();
-
-    if (!pesan) return;
-
-    if (!this.token) {
-        this.appendAiMessage(
-            "Sesi login tidak tersedia. Silakan login kembali.",
-            "bot"
-        );
-        return;
-    }
-
-    this.appendAiMessage(pesan, "user");
-
-    input.value = "";
-    input.disabled = true;
-    button.disabled = true;
-
-    const loading = this.appendAiMessage(
-        "AgriFlow AI sedang berpikir...",
-        "bot"
-    );
-
-    try {
-        const response = await fetch(`${API_URL}/ai/chat`, {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "Authorization": `Bearer ${this.token}`
-            },
-            body: JSON.stringify({ pesan })
-        });
-
-        const result = await response.json();
-
-        if (!response.ok) {
-            throw new Error(result.error || "Gagal menghubungi AI.");
-        }
-
-        if (!result.success) {
-            throw new Error(result.error || "AI tidak memberikan jawaban.");
-        }
-
-        loading.textContent = result.jawaban;
-
-    } catch (error) {
-        loading.textContent = "Maaf, terjadi kesalahan: " + error.message;
-
-    } finally {
-        input.disabled = false;
-        button.disabled = false;
-        input.focus();
-    }
-}
-
 
   // =========================================
   // NAVIGASI
@@ -352,7 +267,8 @@ async sendAiMessage(e) {
       pembayaran: "Pembayaran",
       keranjang: "Keranjang Belanja",
       pengguna: "Pengguna",
-      laporan: "Laporan"
+      laporan: "Laporan",
+      ai: "Asisten AI AgriFlow"
     }[this.page];
   }
 
@@ -361,14 +277,6 @@ async sendAiMessage(e) {
   // =========================================
 
   render() {
-
-    // Atur visibilitas AgriFlow AI berdasarkan status login
-    const aiAssistant = document.querySelector("#aiAssistant");
-
-    if (aiAssistant) {
-        aiAssistant.classList.toggle("hidden", !this.user);
-    }
-
     this.applyRoleNavigation();
     document.querySelector("#breadcrumb").textContent =
       this.pageName();
@@ -434,7 +342,8 @@ async sendAiMessage(e) {
         ["nama", "email", "role"]
       ),
 
-      laporan: () => this.reports()
+      laporan: () => this.reports(),
+      ai: () => this.aiPage()
     };
 
     this.content.innerHTML = views[this.page]();
@@ -471,6 +380,25 @@ async sendAiMessage(e) {
     document.querySelectorAll("[data-cart-plus]").forEach(btn => btn.addEventListener("click", () => this.ubahJumlahKeranjang(btn.dataset.cartPlus, 1)));
     const checkoutButton = document.querySelector("#goCheckout");
     if (checkoutButton) checkoutButton.addEventListener("click", () => this.tampilkanCheckout());
+
+    const aiForm = document.querySelector("#aiForm");
+    if (aiForm) aiForm.addEventListener("submit", e => this.tanyaAI(e));
+
+    document.querySelectorAll("[data-ai-suggestion]").forEach(button => {
+      button.addEventListener("click", () => {
+        const prompt = document.querySelector("#aiPrompt");
+        if (prompt) {
+          prompt.value = button.dataset.aiSuggestion;
+          prompt.focus();
+        }
+      });
+    });
+
+    const clearAiChat = document.querySelector("#clearAiChat");
+    if (clearAiChat) clearAiChat.addEventListener("click", () => {
+      this.aiMessages = [];
+      this.render();
+    });
 
     this.renderProdukCards();
     this.renderTableRows();
@@ -637,6 +565,108 @@ async sendAiMessage(e) {
     return `<section class="orders-page"><div class="market-heading"><div><h2>Pesanan Saya</h2><p>Pantau pesanan yang sudah kamu buat.</p></div><button class="btn btn-primary" data-page-back="produk">Belanja Produk</button></div>${this.orders.length ? this.orders.map(order => `<article class="order-card"><div class="order-head"><b>${this.escapeHTML(order.idPesanan)}</b><span>${this.escapeHTML(order.status)}</span></div><p>${new Date(order.tanggalPesanan).toLocaleString("id-ID")}</p><div>${order.items.map(item => `<div class="order-line"><span>${this.escapeHTML(item.namaProduk)} × ${item.jumlah}</span><b>${this.money(item.harga * item.jumlah)}</b></div>`).join("")}</div><div class="order-line"><span>${this.escapeHTML(order.metode)} · ${this.escapeHTML(order.alamat)}</span><strong>${this.money(order.totalHarga)}</strong></div></article>`).join("") : `<div class="market-empty"><div>📦</div><h3>Belum ada pesanan</h3><p>Pesanan yang kamu checkout akan muncul di sini.</p></div>`}</section>`;
   }
 
+  // =========================================
+  // ASISTEN AI GEMINI
+  // =========================================
+
+  aiPage() {
+    const messages = this.aiMessages.length
+      ? this.aiMessages.map(message => `
+          <div class="ai-message ${message.role === "user" ? "ai-user" : "ai-assistant"}">
+            <div class="ai-message-label">${message.role === "user" ? "Kamu" : "✦ AgriFlow AI"}</div>
+            <div class="ai-message-text">${this.escapeHTML(message.text).replace(/\n/g, "<br>")}</div>
+          </div>
+        `).join("")
+      : `<div class="ai-welcome">
+          <div class="ai-welcome-icon">✦</div>
+          <h3>Halo! Saya Asisten AI AgriFlow.</h3>
+          <p>Tanyakan hal seputar budidaya, hasil panen, kualitas produk, stok, harga, pemasaran, atau distribusi pertanian.</p>
+          <div class="ai-suggestions">
+            <button type="button" data-ai-suggestion="Bagaimana cara menjaga kualitas sayuran setelah panen?">Menjaga kualitas panen</button>
+            <button type="button" data-ai-suggestion="Apa saja faktor yang perlu diperhatikan saat menentukan harga jual hasil tani?">Menentukan harga jual</button>
+            <button type="button" data-ai-suggestion="Bagaimana cara mengelola stok hasil pertanian agar tidak cepat rusak?">Mengelola stok pertanian</button>
+          </div>
+        </div>`;
+
+    return `
+      <section class="ai-page">
+        <div class="ai-hero">
+          <div>
+            <span class="ai-eyebrow">GEMINI POWERED ASSISTANT</span>
+            <h2>Asisten AI AgriFlow</h2>
+            <p>Teman diskusi untuk membantu aktivitas dan pengelolaan pertanian.</p>
+          </div>
+          <div class="ai-hero-mark">✦</div>
+        </div>
+        <div class="ai-chat-panel">
+          <div class="ai-chat-header">
+            <div><b>✦ AgriFlow AI</b><small>Terhubung melalui backend Gemini</small></div>
+            <button type="button" class="btn btn-light" id="clearAiChat">Hapus percakapan</button>
+          </div>
+          <div class="ai-messages" id="aiMessages">
+            ${messages}
+            ${this.aiLoading ? `<div class="ai-message ai-assistant"><div class="ai-message-label">✦ AgriFlow AI</div><div class="ai-typing">Sedang menyiapkan jawaban...</div></div>` : ""}
+          </div>
+          <form class="ai-form" id="aiForm">
+            <textarea id="aiPrompt" name="prompt" maxlength="4000" rows="2" required
+              placeholder="Tulis pertanyaan pertanianmu di sini..."></textarea>
+            <button class="btn btn-primary" type="submit" ${this.aiLoading ? "disabled" : ""}>${this.aiLoading ? "Memproses..." : "Kirim pertanyaan ➤"}</button>
+          </form>
+          <p class="ai-disclaimer">Jawaban AI dapat keliru dan perlu disesuaikan dengan kondisi lapangan. Jangan masukkan kata sandi atau data pribadi.</p>
+        </div>
+      </section>`;
+  }
+
+  async tanyaAI(event) {
+    event.preventDefault();
+    if (this.aiLoading) return;
+
+    const input = document.querySelector("#aiPrompt");
+    const prompt = input?.value.trim() || "";
+    if (!prompt) return;
+
+    this.aiMessages.push({ role: "user", text: prompt });
+    this.aiLoading = true;
+    this.render();
+
+    try {
+      const response = await fetch(`${API_URL}/ai/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${this.token}`
+        },
+        body: JSON.stringify({
+          prompt: this.aiMessages
+            .slice(-6)
+            .map(message => `${message.role === "user" ? "Pengguna" : "Asisten"}: ${message.text}`)
+            .join("\n\n")
+            .slice(-4000)
+        })
+      });
+
+      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(result.error || "Asisten AI tidak dapat dihubungi.");
+      }
+
+      this.aiMessages.push({
+        role: "assistant",
+        text: result.reply || "Gemini tidak mengirimkan jawaban."
+      });
+    } catch (error) {
+      this.aiMessages.push({
+        role: "assistant",
+        text: `Maaf, AI belum dapat menjawab. ${error.message}`
+      });
+    } finally {
+      this.aiLoading = false;
+      this.render();
+      const messages = document.querySelector("#aiMessages");
+      if (messages) messages.scrollTop = messages.scrollHeight;
+    }
+  }
+
   escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -646,10 +676,10 @@ async sendAiMessage(e) {
   applyRoleNavigation() {
     const role = String(this.user?.role || "").toLowerCase();
     const access = {
-      admin: ["dashboard", "produk", "panen", "gudang", "pesanan", "distribusi", "pembayaran", "pengguna", "laporan"],
-      petani: ["dashboard", "produk", "panen", "gudang", "pesanan", "laporan"],
-      konsumen: ["dashboard", "produk", "keranjang", "pesanan", "pembayaran"],
-      distributor: ["dashboard", "produk", "pesanan", "distribusi", "gudang"]
+      admin: ["dashboard", "produk", "panen", "gudang", "pesanan", "distribusi", "pembayaran", "pengguna", "laporan", "ai"],
+      petani: ["dashboard", "produk", "panen", "gudang", "pesanan", "laporan", "ai"],
+      konsumen: ["dashboard", "produk", "keranjang", "pesanan", "pembayaran", "ai"],
+      distributor: ["dashboard", "produk", "pesanan", "distribusi", "gudang", "ai"]
     };
     const allowed = access[role] || ["dashboard", "produk"];
     document.querySelectorAll(".nav-link").forEach(link => {

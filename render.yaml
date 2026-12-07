@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: agriflow-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: AGRIFLOW_DB_PATH
+        value: /app/database/agriflow.db
+      - key: AGRIFLOW_UPLOAD_DIR
+        value: /tmp/agriflow-uploads
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: AGRIFLOW_ADMIN_EMAIL
+        sync: false
+      - key: AGRIFLOW_ADMIN_PASSWORD
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false

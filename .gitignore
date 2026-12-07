@@ -1,26 +1,21 @@
-﻿# Database lokal
+# Local databases (keep only the sanitized hosting seed)
 *.db
+!database/agriflow-demo.db
 *.db-shm
 *.db-wal
 
-# Hasil kompilasi Java
+# Java build output
 Backend/out/
 *.class
 
-# File rahasia
+# Secrets
 .env
 .env.*
 !.env.example
 
-# File backup
-*.bak
-*.backup
-
-# Editor dan sistem
+# Local uploads and editor files
+uploads/
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
-
-# Dependencies
-node_modules/

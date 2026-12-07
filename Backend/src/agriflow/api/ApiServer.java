@@ -8,11 +8,13 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.UUID;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import agriflow.auth.AuthService;
 import agriflow.ai.GeminiService;
+import agriflow.auth.AuthService;
 import agriflow.auth.UserRepository;
 import agriflow.model.Role;
 import agriflow.model.User;
@@ -31,19 +33,68 @@ import java.nio.charset.StandardCharsets;
 public class ApiServer {
 
     // =========================================
-    // DATA UPLOAD FOTO
-    // =========================================
+// DATA UPLOAD FOTO
+// =========================================
 
-    private static class UploadProduk {
+private static class UploadProduk {
 
-        String namaProduk;
-        String kategori;
-        String kualitas;
-        String satuan;
-        String harga;
-        byte[] foto;
-        String ekstensi;
+    String namaProduk;
+    String kategori;
+    String kualitas;
+    String satuan;
+    String harga;
+    byte[] foto;
+    String ekstensi;
+}
+
+private static String validasiFoto(byte[] data) {
+
+    if (data == null || data.length == 0) {
+        throw new IllegalArgumentException(
+                "Foto produk wajib diunggah."
+        );
     }
+
+    if (data.length > MAX_FOTO_SIZE) {
+        throw new IllegalArgumentException(
+                "Ukuran foto maksimal 5 MB."
+        );
+    }
+
+    // Validasi JPEG
+    if (data.length >= 3
+            && (data[0] & 0xFF) == 0xFF
+            && (data[1] & 0xFF) == 0xD8
+            && (data[2] & 0xFF) == 0xFF) {
+        return "jpg";
+    }
+
+    // Validasi PNG
+    if (data.length >= 8
+            && (data[0] & 0xFF) == 0x89
+            && data[1] == 0x50
+            && data[2] == 0x4E
+            && data[3] == 0x47
+            && data[4] == 0x0D
+            && data[5] == 0x0A
+            && data[6] == 0x1A
+            && data[7] == 0x0A) {
+        return "png";
+    }
+
+    // Validasi WEBP
+    if (data.length >= 12
+            && new String(data, 0, 4,
+                    StandardCharsets.US_ASCII).equals("RIFF")
+            && new String(data, 8, 4,
+                    StandardCharsets.US_ASCII).equals("WEBP")) {
+        return "webp";
+    }
+
+    throw new IllegalArgumentException(
+            "Format foto harus JPG, PNG, atau WEBP."
+    );
+}
 
     // =========================================
     // AUTENTIKASI DAN REPOSITORY
@@ -55,85 +106,25 @@ public class ApiServer {
     private static final AuthService authService =
             new AuthService(userRepository);
 
-    private static final GeminiService geminiService =
-            new GeminiService();
-
     private static final ProdukRepository produkRepository =
             new ProdukRepository();
 
-    // =========================================
-    // KONFIGURASI UPLOAD FOTO PRODUK
-    // =========================================
+            // =========================================
+// KONFIGURASI UPLOAD FOTO PRODUK
+// =========================================
 
-    private static final long MAX_FOTO_SIZE =
-            5 * 1024 * 1024;
+private static final long MAX_FOTO_SIZE =
+        5 * 1024 * 1024;
 
-    private static final long MAX_REQUEST_SIZE =
-            MAX_FOTO_SIZE + 128 * 1024;
+private static final long MAX_REQUEST_SIZE =
+        MAX_FOTO_SIZE + 128 * 1024;
 
-    private static final Path UPLOAD_DIR = Paths.get(
-            System.getenv().getOrDefault(
-                    "AGRIFLOW_UPLOAD_DIR",
-                    "uploads/produk"
-            )
-    ).toAbsolutePath().normalize();
-
-    // =========================================
-    // VALIDASI FOTO
-    // =========================================
-
-    private static String validasiFoto(byte[] data) {
-
-        if (data == null || data.length == 0) {
-            throw new IllegalArgumentException(
-                    "Foto produk wajib diunggah."
-            );
-        }
-
-        if (data.length > MAX_FOTO_SIZE) {
-            throw new IllegalArgumentException(
-                    "Ukuran foto maksimal 5 MB."
-            );
-        }
-
-        // Validasi JPEG
-        if (data.length >= 3
-                && (data[0] & 0xFF) == 0xFF
-                && (data[1] & 0xFF) == 0xD8
-                && (data[2] & 0xFF) == 0xFF) {
-            return "jpg";
-        }
-
-        // Validasi PNG
-        if (data.length >= 8
-                && (data[0] & 0xFF) == 0x89
-                && data[1] == 0x50
-                && data[2] == 0x4E
-                && data[3] == 0x47
-                && data[4] == 0x0D
-                && data[5] == 0x0A
-                && data[6] == 0x1A
-                && data[7] == 0x0A) {
-            return "png";
-        }
-
-        // Validasi WEBP
-        if (data.length >= 12
-                && new String(
-                        data, 0, 4,
-                        StandardCharsets.US_ASCII
-                ).equals("RIFF")
-                && new String(
-                        data, 8, 4,
-                        StandardCharsets.US_ASCII
-                ).equals("WEBP")) {
-            return "webp";
-        }
-
-        throw new IllegalArgumentException(
-                "Format foto harus JPG, PNG, atau WEBP."
-        );
-    }
+private static final Path UPLOAD_DIR = Paths.get(
+        System.getenv().getOrDefault(
+                "AGRIFLOW_UPLOAD_DIR",
+                "uploads/produk"
+        )
+).toAbsolutePath().normalize();
 
     // =========================================
     // PEMBACA MULTIPART FORM-DATA
@@ -170,20 +161,18 @@ public class ApiServer {
                 ? boundaryMatcher.group(1)
                 : boundaryMatcher.group(2).trim();
 
-        byte[] requestBytes =
-                bacaRequestBytesTerbatas(exchange);
+        byte[] requestBytes = bacaRequestBytesTerbatas(exchange);
 
+        // ISO-8859-1 mempertahankan pemetaan satu byte ke satu karakter,
+        // sehingga isi file biner dapat dipulihkan tanpa perubahan.
         String request = new String(
                 requestBytes,
                 StandardCharsets.ISO_8859_1
         );
 
         String delimiter = "--" + boundary;
-
         UploadProduk hasil = new UploadProduk();
-
         boolean fotoDitemukan = false;
-
         int posisi = request.indexOf(delimiter);
 
         if (posisi < 0) {
@@ -193,7 +182,6 @@ public class ApiServer {
         }
 
         while (posisi >= 0) {
-
             posisi += delimiter.length();
 
             if (request.startsWith("--", posisi)) {
@@ -207,9 +195,7 @@ public class ApiServer {
             }
 
             posisi += 2;
-
-            int akhirHeader =
-                    request.indexOf("\r\n\r\n", posisi);
+            int akhirHeader = request.indexOf("\r\n\r\n", posisi);
 
             if (akhirHeader < 0) {
                 throw new IllegalArgumentException(
@@ -217,16 +203,9 @@ public class ApiServer {
                 );
             }
 
-            String headerPart =
-                    request.substring(posisi, akhirHeader);
-
+            String headerPart = request.substring(posisi, akhirHeader);
             int awalIsi = akhirHeader + 4;
-
-            int akhirIsi =
-                    request.indexOf(
-                            "\r\n" + delimiter,
-                            awalIsi
-                    );
+            int akhirIsi = request.indexOf("\r\n" + delimiter, awalIsi);
 
             if (akhirIsi < 0) {
                 throw new IllegalArgumentException(
@@ -234,9 +213,7 @@ public class ApiServer {
                 );
             }
 
-            String isiPart =
-                    request.substring(awalIsi, akhirIsi);
-
+            String isiPart = request.substring(awalIsi, akhirIsi);
             Matcher nameMatcher = Pattern.compile(
                     "name=\"([^\"]+)\"",
                     Pattern.CASE_INSENSITIVE
@@ -249,20 +226,17 @@ public class ApiServer {
             }
 
             String namaField = nameMatcher.group(1);
-
             Matcher filenameMatcher = Pattern.compile(
                     "filename=\"([^\"]*)\"",
                     Pattern.CASE_INSENSITIVE
             ).matcher(headerPart);
 
             if (filenameMatcher.find()) {
-
-                String namaFileAsli =
-                        filenameMatcher.group(1);
+                String namaFileAsli = filenameMatcher.group(1);
 
                 if (!namaFileAsli.isBlank()
                         && ("fotoProduk".equals(namaField)
-                        || "foto".equals(namaField))) {
+                            || "foto".equals(namaField))) {
 
                     if (fotoDitemukan) {
                         throw new IllegalArgumentException(
@@ -273,45 +247,33 @@ public class ApiServer {
                     hasil.foto = isiPart.getBytes(
                             StandardCharsets.ISO_8859_1
                     );
-
-                    hasil.ekstensi =
-                            validasiFoto(hasil.foto);
-
+                    hasil.ekstensi = validasiFoto(hasil.foto);
                     fotoDitemukan = true;
                 }
-
             } else {
-
                 String nilai = new String(
-                        isiPart.getBytes(
-                                StandardCharsets.ISO_8859_1
-                        ),
+                        isiPart.getBytes(StandardCharsets.ISO_8859_1),
                         StandardCharsets.UTF_8
                 );
 
                 switch (namaField) {
-
                     case "namaProduk":
                         hasil.namaProduk = nilai.trim();
                         break;
-
                     case "kategori":
                         hasil.kategori = nilai.trim();
                         break;
-
                     case "kualitas":
                         hasil.kualitas = nilai.trim();
                         break;
-
                     case "satuan":
                         hasil.satuan = nilai.trim();
                         break;
-
                     case "harga":
                         hasil.harga = nilai.trim();
                         break;
-
                     default:
+                        // Field lain diabaikan.
                         break;
                 }
             }
@@ -319,17 +281,11 @@ public class ApiServer {
             posisi = akhirIsi + 2;
         }
 
-        if (hasil.namaProduk == null
-                || hasil.namaProduk.isBlank()
-                || hasil.kategori == null
-                || hasil.kategori.isBlank()
-                || hasil.kualitas == null
-                || hasil.kualitas.isBlank()
-                || hasil.satuan == null
-                || hasil.satuan.isBlank()
-                || hasil.harga == null
-                || hasil.harga.isBlank()) {
-
+        if (hasil.namaProduk == null || hasil.namaProduk.isBlank()
+                || hasil.kategori == null || hasil.kategori.isBlank()
+                || hasil.kualitas == null || hasil.kualitas.isBlank()
+                || hasil.satuan == null || hasil.satuan.isBlank()
+                || hasil.harga == null || hasil.harga.isBlank()) {
             throw new IllegalArgumentException(
                     "Data produk belum lengkap."
             );
@@ -352,27 +308,17 @@ public class ApiServer {
         return hasil;
     }
 
-    // =========================================
-    // BACA REQUEST DENGAN BATAS UKURAN
-    // =========================================
-
     private static byte[] bacaRequestBytesTerbatas(
             HttpExchange exchange
     ) throws IOException {
 
-        ByteArrayOutputStream output =
-                new ByteArrayOutputStream();
-
-        InputStream input =
-                exchange.getRequestBody();
-
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        InputStream input = exchange.getRequestBody();
         byte[] buffer = new byte[8192];
-
         int jumlah;
         long total = 0;
 
         while ((jumlah = input.read(buffer)) != -1) {
-
             total += jumlah;
 
             if (total > MAX_REQUEST_SIZE) {
@@ -387,27 +333,16 @@ public class ApiServer {
         return output.toByteArray();
     }
 
-    // =========================================
-    // SIMPAN FOTO PRODUK
-    // =========================================
-
-    private static String simpanFotoProduk(
-            byte[] data,
-            String ekstensi
-    ) throws IOException {
+    private static String simpanFotoProduk(byte[] data, String ekstensi)
+            throws IOException {
 
         Files.createDirectories(UPLOAD_DIR);
 
-        String namaFile =
-                UUID.randomUUID() + "." + ekstensi;
-
-        Path tujuan =
-                UPLOAD_DIR.resolve(namaFile).normalize();
+        String namaFile = UUID.randomUUID() + "." + ekstensi;
+        Path tujuan = UPLOAD_DIR.resolve(namaFile).normalize();
 
         if (!tujuan.startsWith(UPLOAD_DIR)) {
-            throw new IOException(
-                    "Lokasi penyimpanan foto tidak valid."
-            );
+            throw new IOException("Lokasi penyimpanan foto tidak valid.");
         }
 
         Files.write(tujuan, data);
@@ -429,48 +364,30 @@ public class ApiServer {
             return;
         }
 
-        if (!"GET".equalsIgnoreCase(
-                exchange.getRequestMethod()
-        )) {
-            sendJson(
-                    exchange,
-                    405,
-                    "{\"error\":\"Method tidak didukung\"}"
-            );
+        if (!"GET".equalsIgnoreCase(exchange.getRequestMethod())) {
+            sendJson(exchange, 405,
+                    "{\"error\":\"Method tidak didukung\"}");
             return;
         }
 
         String prefix = "/api/uploads/produk/";
-
-        String path =
-                exchange.getRequestURI().getPath();
-
+        String path = exchange.getRequestURI().getPath();
         String namaFile = path.startsWith(prefix)
                 ? path.substring(prefix.length())
                 : "";
 
         if (!namaFile.matches(
                 "[0-9a-fA-F-]{36}\\.(jpg|png|webp)")) {
-
-            sendJson(
-                    exchange,
-                    404,
-                    "{\"error\":\"Foto tidak ditemukan\"}"
-            );
+            sendJson(exchange, 404,
+                    "{\"error\":\"Foto tidak ditemukan\"}");
             return;
         }
 
-        Path file =
-                UPLOAD_DIR.resolve(namaFile).normalize();
+        Path file = UPLOAD_DIR.resolve(namaFile).normalize();
 
-        if (!file.startsWith(UPLOAD_DIR)
-                || !Files.isRegularFile(file)) {
-
-            sendJson(
-                    exchange,
-                    404,
-                    "{\"error\":\"Foto tidak ditemukan\"}"
-            );
+        if (!file.startsWith(UPLOAD_DIR) || !Files.isRegularFile(file)) {
+            sendJson(exchange, 404,
+                    "{\"error\":\"Foto tidak ditemukan\"}");
             return;
         }
 
@@ -479,43 +396,30 @@ public class ApiServer {
         ).toLowerCase(Locale.ROOT);
 
         String mimeType;
-
         switch (ekstensi) {
-
             case "jpg":
                 mimeType = "image/jpeg";
                 break;
-
             case "png":
                 mimeType = "image/png";
                 break;
-
             case "webp":
                 mimeType = "image/webp";
                 break;
-
             default:
-                sendJson(
-                        exchange,
-                        404,
-                        "{\"error\":\"Foto tidak ditemukan\"}"
-                );
+                sendJson(exchange, 404,
+                        "{\"error\":\"Foto tidak ditemukan\"}");
                 return;
         }
 
         byte[] bytes = Files.readAllBytes(file);
-
-        Headers headers =
-                exchange.getResponseHeaders();
-
+        Headers headers = exchange.getResponseHeaders();
         headers.set("Content-Type", mimeType);
         headers.set("X-Content-Type-Options", "nosniff");
         headers.set("Cache-Control", "public, max-age=86400");
 
         exchange.sendResponseHeaders(200, bytes.length);
-
         exchange.getResponseBody().write(bytes);
-
         exchange.close();
     }
 
@@ -525,9 +429,13 @@ public class ApiServer {
 
     public static void main(String[] args) throws IOException {
 
-        // Buat server terlebih dahulu.
+        String host = System.getenv().getOrDefault("HOST", "127.0.0.1");
+        int port = Integer.parseInt(
+                System.getenv().getOrDefault("PORT", "8090")
+        );
+
         HttpServer server = HttpServer.create(
-                new InetSocketAddress("127.0.0.1", 8090),
+                new InetSocketAddress(host, port),
                 0
         );
 
@@ -544,107 +452,9 @@ public class ApiServer {
             sendJson(
                     exchange,
                     200,
-                    "{\"status\":\"ok\",\"message\":\"AgriFlow API aktif\"}"
+                    "{\"status\":\"ok\",\"message\":\"AgriFlow API aktif\",\"aiConfigured\":"
+                    + GeminiService.isConfigured() + "}"
             );
-        });
-
-        // =====================================
-        // AGRIFLOW AI - GEMINI CHAT
-        // =====================================
-
-        server.createContext("/api/ai/chat", exchange -> {
-
-            addCors(exchange);
-
-            if (handleOptions(exchange)) return;
-
-            if (!"POST".equalsIgnoreCase(
-                    exchange.getRequestMethod()
-            )) {
-
-                sendJson(
-                        exchange,
-                        405,
-                        "{\"error\":\"Method tidak didukung\"}"
-                );
-                return;
-            }
-
-            try {
-
-                // Validasi token login
-                String token = ambilToken(exchange);
-
-                UserRepository.Account account =
-                        authService.getAuthenticatedAccount(token);
-
-                if (account == null) {
-
-                    sendJson(
-                            exchange,
-                            401,
-                            "{\"error\":\"Silakan login terlebih dahulu\"}"
-                    );
-                    return;
-                }
-
-                // Baca pesan pengguna
-                String body = bacaRequest(exchange);
-
-                String pesan =
-                        ambilString(body, "pesan");
-
-                if (pesan == null || pesan.isBlank()) {
-
-                    sendJson(
-                            exchange,
-                            400,
-                            "{\"error\":\"Pesan tidak boleh kosong\"}"
-                    );
-                    return;
-                }
-
-                // Kirim pertanyaan ke Gemini
-                String jawaban =
-                        geminiService.chat(pesan);
-
-                sendJson(
-                        exchange,
-                        200,
-                        "{"
-                        + "\"success\":true,"
-                        + "\"jawaban\":\""
-                        + escape(jawaban)
-                        + "\""
-                        + "}"
-                );
-
-            } catch (IllegalArgumentException e) {
-
-                sendJson(
-                        exchange,
-                        400,
-                        "{\"error\":\"Pesan tidak valid\"}"
-                );
-
-            } catch (IllegalStateException e) {
-
-                sendJson(
-                        exchange,
-                        500,
-                        "{\"error\":\"Konfigurasi AI belum tersedia\"}"
-                );
-
-            } catch (Exception e) {
-
-                e.printStackTrace();
-
-                sendJson(
-                        exchange,
-                        502,
-                        "{\"error\":\"Layanan AI sedang mengalami gangguan\"}"
-                );
-            }
         });
 
         // =====================================
@@ -660,12 +470,8 @@ public class ApiServer {
             if (!"POST".equalsIgnoreCase(
                     exchange.getRequestMethod()
             )) {
-
-                sendJson(
-                        exchange,
-                        405,
-                        "{\"error\":\"Method tidak didukung\"}"
-                );
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
                 return;
             }
 
@@ -673,22 +479,14 @@ public class ApiServer {
 
                 String body = bacaRequest(exchange);
 
-                String email =
-                        ambilString(body, "email");
+                String email = ambilString(body, "email");
+                String password = ambilString(body, "password");
 
-                String password =
-                        ambilString(body, "password");
-
-                String token =
-                        authService.login(email, password);
+                String token = authService.login(email, password);
 
                 if (token == null) {
-
-                    sendJson(
-                            exchange,
-                            401,
-                            "{\"error\":\"Email atau password salah\"}"
-                    );
+                    sendJson(exchange, 401,
+                            "{\"error\":\"Email atau password salah\"}");
                     return;
                 }
 
@@ -707,11 +505,8 @@ public class ApiServer {
 
             } catch (Exception e) {
 
-                sendJson(
-                        exchange,
-                        400,
-                        "{\"error\":\"Permintaan login tidak valid\"}"
-                );
+                sendJson(exchange, 400,
+                        "{\"error\":\"Permintaan login tidak valid\"}");
             }
         });
 
@@ -728,12 +523,8 @@ public class ApiServer {
             if (!"POST".equalsIgnoreCase(
                     exchange.getRequestMethod()
             )) {
-
-                sendJson(
-                        exchange,
-                        405,
-                        "{\"error\":\"Method tidak didukung\"}"
-                );
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
                 return;
             }
 
@@ -741,25 +532,16 @@ public class ApiServer {
 
                 String body = bacaRequest(exchange);
 
-                String nama =
-                        ambilString(body, "nama");
+                String nama = ambilString(body, "nama");
+                String email = ambilString(body, "email");
+                String password = ambilString(body, "password");
 
-                String email =
-                        ambilString(body, "email");
+                String roleText = ambilString(body, "role")
+                        .trim()
+                        .toUpperCase();
 
-                String password =
-                        ambilString(body, "password");
-
-                String roleText =
-                        ambilString(body, "role")
-                                .trim()
-                                .toUpperCase();
-
-                String alamat =
-                        ambilString(body, "alamat");
-
-                String kontak =
-                        ambilString(body, "kontak");
+                String alamat = ambilString(body, "alamat");
+                String kontak = ambilString(body, "kontak");
 
                 Role role;
 
@@ -776,11 +558,8 @@ public class ApiServer {
 
                 } else {
 
-                    sendJson(
-                            exchange,
-                            403,
-                            "{\"error\":\"Role tidak diizinkan untuk registrasi publik\"}"
-                    );
+                    sendJson(exchange, 403,
+                            "{\"error\":\"Role tidak diizinkan untuk registrasi publik\"}");
                     return;
                 }
 
@@ -793,16 +572,12 @@ public class ApiServer {
                         kontak
                 );
 
-                String token =
-                        authService.login(email, password);
+                String token = authService.login(email, password);
 
                 if (token == null) {
 
-                    sendJson(
-                            exchange,
-                            500,
-                            "{\"error\":\"Registrasi berhasil, tetapi login otomatis gagal\"}"
-                    );
+                    sendJson(exchange, 500,
+                            "{\"error\":\"Registrasi berhasil, tetapi login otomatis gagal\"}");
                     return;
                 }
 
@@ -821,27 +596,18 @@ public class ApiServer {
 
             } catch (IllegalArgumentException e) {
 
-                sendJson(
-                        exchange,
-                        400,
-                        "{\"error\":\"" + escape(e.getMessage()) + "\"}"
-                );
+                sendJson(exchange, 400,
+                        "{\"error\":\"" + escape(e.getMessage()) + "\"}");
 
             } catch (SecurityException e) {
 
-                sendJson(
-                        exchange,
-                        403,
-                        "{\"error\":\"Registrasi tidak diizinkan\"}"
-                );
+                sendJson(exchange, 403,
+                        "{\"error\":\"Registrasi tidak diizinkan\"}");
 
             } catch (Exception e) {
 
-                sendJson(
-                        exchange,
-                        400,
-                        "{\"error\":\"Registrasi gagal. Periksa data yang dikirim.\"}"
-                );
+                sendJson(exchange, 400,
+                        "{\"error\":\"Registrasi gagal. Periksa data yang dikirim.\"}");
             }
         });
 
@@ -858,12 +624,8 @@ public class ApiServer {
             if (!"GET".equalsIgnoreCase(
                     exchange.getRequestMethod()
             )) {
-
-                sendJson(
-                        exchange,
-                        405,
-                        "{\"error\":\"Method tidak didukung\"}"
-                );
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
                 return;
             }
 
@@ -874,11 +636,8 @@ public class ApiServer {
 
             if (account == null) {
 
-                sendJson(
-                        exchange,
-                        401,
-                        "{\"error\":\"Sesi tidak valid atau sudah berakhir\"}"
-                );
+                sendJson(exchange, 401,
+                        "{\"error\":\"Sesi tidak valid atau sudah berakhir\"}");
                 return;
             }
 
@@ -902,12 +661,8 @@ public class ApiServer {
             if (!"POST".equalsIgnoreCase(
                     exchange.getRequestMethod()
             )) {
-
-                sendJson(
-                        exchange,
-                        405,
-                        "{\"error\":\"Method tidak didukung\"}"
-                );
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
                 return;
             }
 
@@ -915,21 +670,15 @@ public class ApiServer {
 
             if (token.isBlank()) {
 
-                sendJson(
-                        exchange,
-                        401,
-                        "{\"error\":\"Token tidak ditemukan\"}"
-                );
+                sendJson(exchange, 401,
+                        "{\"error\":\"Token tidak ditemukan\"}");
                 return;
             }
 
             authService.logout(token);
 
-            sendJson(
-                    exchange,
-                    200,
-                    "{\"message\":\"Logout berhasil\"}"
-            );
+            sendJson(exchange, 200,
+                    "{\"message\":\"Logout berhasil\"}");
         });
 
         // =====================================
@@ -940,6 +689,70 @@ public class ApiServer {
                 "/api/uploads/produk/",
                 ApiServer::tampilkanFotoProduk
         );
+
+        // =====================================
+        // ASISTEN AI GEMINI
+        // =====================================
+
+        server.createContext("/api/ai/chat", exchange -> {
+
+            addCors(exchange);
+
+            if (handleOptions(exchange)) return;
+
+            if (!"POST".equalsIgnoreCase(exchange.getRequestMethod())) {
+                sendJson(exchange, 405,
+                        "{\"error\":\"Method tidak didukung\"}");
+                return;
+            }
+
+            String token = ambilToken(exchange);
+            UserRepository.Account account =
+                    authService.getAuthenticatedAccount(token);
+
+            if (account == null) {
+                sendJson(exchange, 401,
+                        "{\"error\":\"Silakan login untuk menggunakan Asisten AI.\"}");
+                return;
+            }
+
+            if (!GeminiService.isConfigured()) {
+                sendJson(exchange, 503,
+                        "{\"error\":\"Gemini belum dikonfigurasi di server. Tambahkan GEMINI_API_KEY pada Environment Render.\"}");
+                return;
+            }
+
+            try {
+                String body = bacaRequest(exchange);
+                String prompt = ambilString(body, "prompt").trim();
+
+                if (prompt.isBlank()) {
+                    sendJson(exchange, 400,
+                            "{\"error\":\"Pertanyaan tidak boleh kosong.\"}");
+                    return;
+                }
+
+                if (prompt.length() > 4000) {
+                    sendJson(exchange, 400,
+                            "{\"error\":\"Pertanyaan maksimal 4.000 karakter.\"}");
+                    return;
+                }
+
+                String reply = GeminiService.generate(prompt);
+                sendJson(exchange, 200,
+                        "{\"reply\":\"" + escape(reply) + "\"}");
+
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                sendJson(exchange, 503,
+                        "{\"error\":\"Permintaan AI dihentikan. Silakan coba lagi.\"}");
+
+            } catch (Exception e) {
+                System.err.println("Gemini AI gagal: " + e.getMessage());
+                sendJson(exchange, 502,
+                        "{\"error\":\"Gemini belum dapat memberikan jawaban. Periksa API key, model, dan kuota Gemini di Render.\"}");
+            }
+        });
 
         // =====================================
         // PRODUK
@@ -953,8 +766,7 @@ public class ApiServer {
 
             try {
 
-                String method =
-                        exchange.getRequestMethod();
+                String method = exchange.getRequestMethod();
 
                 switch (method) {
 
@@ -975,57 +787,41 @@ public class ApiServer {
                         break;
 
                     default:
-                        sendJson(
-                                exchange,
-                                405,
-                                "{\"error\":\"Method tidak didukung\"}"
-                        );
+                        sendJson(exchange, 405,
+                                "{\"error\":\"Method tidak didukung\"}");
                 }
 
             } catch (SecurityException e) {
 
-                sendJson(
-                        exchange,
-                        403,
-                        "{\"error\":\"Akses ditolak\"}"
-                );
+                sendJson(exchange, 403,
+                        "{\"error\":\"Akses ditolak\"}");
 
             } catch (IllegalArgumentException e) {
 
-                sendJson(
-                        exchange,
-                        400,
-                        "{\"error\":\"" + escape(e.getMessage()) + "\"}"
-                );
+                sendJson(exchange, 400,
+                        "{\"error\":\"" + escape(e.getMessage()) + "\"}");
 
             } catch (Exception e) {
 
                 e.printStackTrace();
 
-                sendJson(
-                        exchange,
-                        500,
-                        "{\"error\":\"Terjadi kesalahan pada server produk\"}"
-                );
+                sendJson(exchange, 500,
+                        "{\"error\":\"Terjadi kesalahan pada server produk\"}");
             }
         });
 
-        // =====================================
-        // START SERVER
-        // =====================================
-
         server.setExecutor(null);
-
         server.start();
 
         System.out.println("==================================");
         System.out.println("         AGRIFLOW JAVA API");
         System.out.println("==================================");
-        System.out.println("Server : http://127.0.0.1:8090");
-        System.out.println("Health : http://127.0.0.1:8090/api/health");
-        System.out.println("Produk : http://127.0.0.1:8090/api/produk");
-        System.out.println("Login  : http://127.0.0.1:8090/api/auth/login");
-        System.out.println("AI     : http://127.0.0.1:8090/api/ai/chat");
+        System.out.println("Server : http://" + host + ":" + port);
+        System.out.println("Health : http://" + host + ":" + port + "/api/health");
+        System.out.println("Produk : http://" + host + ":" + port + "/api/produk");
+        System.out.println("Login  : http://" + host + ":" + port + "/api/auth/login");
+        System.out.println("AI     : " + (GeminiService.isConfigured()
+                ? "Gemini terkonfigurasi" : "GEMINI_API_KEY belum diatur"));
         System.out.println("==================================");
     }
 
@@ -1068,39 +864,27 @@ public class ApiServer {
         if (!"GET".equalsIgnoreCase(
                 exchange.getRequestMethod()
         )) {
-
-            sendJson(
-                    exchange,
-                    405,
-                    "{\"error\":\"Method tidak didukung\"}"
-            );
+            sendJson(exchange, 405,
+                    "{\"error\":\"Method tidak didukung\"}");
             return;
         }
 
-        StringBuilder json =
-                new StringBuilder("[");
+        StringBuilder json = new StringBuilder("[");
 
-        var daftarProduk =
-                produkRepository.ambilSemuaProduk();
-
-        String token =
-                ambilTokenOpsional(exchange);
-
+        // Katalog bersifat publik. Jika petani sedang login,
+        // tampilkan hanya produk milik akun petani tersebut agar
+        // tombol edit/hapus di frontend tidak muncul untuk produk orang lain.
+        var daftarProduk = produkRepository.ambilSemuaProduk();
+        String token = ambilTokenOpsional(exchange);
         if (token != null) {
-
             UserRepository.Account account =
                     authService.getAuthenticatedAccount(token);
-
             if (account != null
                     && account.getUser().getPeran() == Role.PETANI) {
-
-                long petaniId =
-                        produkRepository.ambilPetaniId(
-                                account.getUser().getId()
-                        );
-
-                daftarProduk =
-                        produkRepository.ambilProdukByPetani(petaniId);
+                long petaniId = produkRepository.ambilPetaniId(
+                        account.getUser().getId()
+                );
+                daftarProduk = produkRepository.ambilProdukByPetani(petaniId);
             }
         }
 
@@ -1117,11 +901,7 @@ public class ApiServer {
 
         json.append("]");
 
-        sendJson(
-                exchange,
-                200,
-                json.toString()
-        );
+        sendJson(exchange, 200, json.toString());
     }
 
     // =========================================
@@ -1132,25 +912,17 @@ public class ApiServer {
             HttpExchange exchange
     ) throws IOException {
 
-        UserRepository.Account account =
-                wajibPetani(exchange);
+        UserRepository.Account account = wajibPetani(exchange);
+        UploadProduk data = bacaMultipartProduk(exchange, true);
+        BigDecimal harga = new BigDecimal(data.harga);
 
-        UploadProduk data =
-                bacaMultipartProduk(exchange, true);
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
 
-        BigDecimal harga =
-                new BigDecimal(data.harga);
-
-        long petaniId =
-                produkRepository.ambilPetaniId(
-                        account.getUser().getId()
-                );
-
-        String fotoPath =
-                simpanFotoProduk(data.foto, data.ekstensi);
+        String fotoPath = simpanFotoProduk(data.foto, data.ekstensi);
 
         try {
-
             Produk produk = new Produk(
                     0,
                     petaniId,
@@ -1174,17 +946,10 @@ public class ApiServer {
                     + "\"fotoPath\":\"" + escape(fotoPath) + "\""
                     + "}"
             );
-
         } catch (Exception e) {
-
-            Files.deleteIfExists(
-                    UPLOAD_DIR.resolve(
-                            fotoPath.substring(
-                                    fotoPath.lastIndexOf('/') + 1
-                            )
-                    )
-            );
-
+            Files.deleteIfExists(UPLOAD_DIR.resolve(
+                    fotoPath.substring(fotoPath.lastIndexOf('/') + 1)
+            ));
             throw e;
         }
     }
@@ -1197,35 +962,24 @@ public class ApiServer {
             HttpExchange exchange
     ) throws IOException {
 
-        UserRepository.Account account =
-                wajibPetani(exchange);
-
+        UserRepository.Account account = wajibPetani(exchange);
         long id = ambilId(exchange);
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
 
-        long petaniId =
-                produkRepository.ambilPetaniId(
-                        account.getUser().getId()
-                );
-
+        // Ambil data lama agar foto tidak hilang ketika edit tanpa foto baru.
         Produk produkLama = null;
-
-        for (Produk item :
-                produkRepository.ambilSemuaProduk()) {
-
+        for (Produk item : produkRepository.ambilSemuaProduk()) {
             if (item.getId() == id) {
                 produkLama = item;
                 break;
             }
         }
 
-        if (produkLama == null
-                || produkLama.getPetaniId() != petaniId) {
-
-            sendJson(
-                    exchange,
-                    404,
-                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}"
-            );
+        if (produkLama == null) {
+            sendJson(exchange, 404,
+                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}");
             return;
         }
 
@@ -1233,69 +987,39 @@ public class ApiServer {
         String kategori;
         String kualitas;
         String satuan;
-
         BigDecimal harga;
-
-        String fotoPath =
-                produkLama.getFotoPath();
-
+        String fotoPath = produkLama.getFotoPath();
         byte[] fotoBaru = null;
         String ekstensiBaru = null;
 
-        String contentType =
-                exchange.getRequestHeaders()
-                        .getFirst("Content-Type");
+        String contentType = exchange.getRequestHeaders()
+                .getFirst("Content-Type");
 
         if (contentType != null
                 && contentType.toLowerCase(Locale.ROOT)
                         .startsWith("multipart/form-data")) {
 
-            UploadProduk data =
-                    bacaMultipartProduk(exchange, false);
-
+            UploadProduk data = bacaMultipartProduk(exchange, false);
             nama = data.namaProduk;
             kategori = data.kategori;
             kualitas = data.kualitas;
             satuan = data.satuan;
-
             harga = new BigDecimal(data.harga);
-
             fotoBaru = data.foto;
             ekstensiBaru = data.ekstensi;
 
         } else {
-
-            String body =
-                    bacaRequest(exchange);
-
-            nama =
-                    ambilString(body, "namaProduk");
-
-            kategori =
-                    ambilString(body, "kategori");
-
-            kualitas =
-                    ambilString(body, "kualitas");
-
-            satuan =
-                    ambilString(body, "satuan");
-
-            harga =
-                    new BigDecimal(
-                            ambilAngka(body, "harga")
-                    );
+            String body = bacaRequest(exchange);
+            nama = ambilString(body, "namaProduk");
+            kategori = ambilString(body, "kategori");
+            kualitas = ambilString(body, "kualitas");
+            satuan = ambilString(body, "satuan");
+            harga = new BigDecimal(ambilAngka(body, "harga"));
         }
 
         String fotoPathBaru = null;
-
         if (fotoBaru != null) {
-
-            fotoPathBaru =
-                    simpanFotoProduk(
-                            fotoBaru,
-                            ekstensiBaru
-                    );
-
+            fotoPathBaru = simpanFotoProduk(fotoBaru, ekstensiBaru);
             fotoPath = fotoPathBaru;
         }
 
@@ -1311,59 +1035,35 @@ public class ApiServer {
         );
 
         boolean berhasil;
-
         try {
-
-            berhasil =
-                    produkRepository.ubahProduk(
-                            id,
-                            petaniId,
-                            produk
-                    );
-
+            berhasil = produkRepository.ubahProduk(
+                    id,
+                    petaniId,
+                    produk
+            );
         } catch (Exception e) {
-
             if (fotoPathBaru != null) {
-
-                Files.deleteIfExists(
-                        UPLOAD_DIR.resolve(
-                                fotoPathBaru.substring(
-                                        fotoPathBaru.lastIndexOf('/') + 1
-                                )
-                        )
-                );
+                Files.deleteIfExists(UPLOAD_DIR.resolve(
+                        fotoPathBaru.substring(fotoPathBaru.lastIndexOf('/') + 1)
+                ));
             }
-
             throw e;
         }
 
         if (!berhasil) {
-
             if (fotoPathBaru != null) {
-
-                Files.deleteIfExists(
-                        UPLOAD_DIR.resolve(
-                                fotoPathBaru.substring(
-                                        fotoPathBaru.lastIndexOf('/') + 1
-                                )
-                        )
-                );
+                Files.deleteIfExists(UPLOAD_DIR.resolve(
+                        fotoPathBaru.substring(fotoPathBaru.lastIndexOf('/') + 1)
+                ));
             }
-
-            sendJson(
-                    exchange,
-                    404,
-                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}"
-            );
+            sendJson(exchange, 404,
+                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}");
             return;
         }
 
-        sendJson(
-                exchange,
-                200,
+        sendJson(exchange, 200,
                 "{\"message\":\"Produk berhasil diubah\","
-                + "\"fotoPath\":\"" + escape(fotoPath) + "\"}"
-        );
+                + "\"fotoPath\":\"" + escape(fotoPath) + "\"}");
     }
 
     // =========================================
@@ -1379,56 +1079,40 @@ public class ApiServer {
 
         long id = ambilId(exchange);
 
-        long petaniId =
-                produkRepository.ambilPetaniId(
-                        account.getUser().getId()
-                );
+        long petaniId = produkRepository.ambilPetaniId(
+                account.getUser().getId()
+        );
 
-        boolean berhasil =
-                produkRepository.hapusProduk(
-                        id,
-                        petaniId
-                );
+        boolean berhasil = produkRepository.hapusProduk(
+                id,
+                petaniId
+        );
 
         if (!berhasil) {
 
-            sendJson(
-                    exchange,
-                    404,
-                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}"
-            );
+            sendJson(exchange, 404,
+                    "{\"error\":\"Produk tidak ditemukan atau bukan milik Anda\"}");
             return;
         }
 
-        sendJson(
-                exchange,
-                200,
-                "{\"message\":\"Produk berhasil dihapus\"}"
-        );
+        sendJson(exchange, 200,
+                "{\"message\":\"Produk berhasil dihapus\"}");
     }
 
     // =========================================
     // SERIALISASI PRODUK
     // =========================================
 
-    private static String jsonProduk(
-            Produk produk
-    ) {
+    private static String jsonProduk(Produk produk) {
 
         return "{"
                 + "\"id\":" + produk.getId() + ","
-                + "\"namaProduk\":\""
-                + escape(produk.getNamaProduk()) + "\","
-                + "\"kategori\":\""
-                + escape(produk.getKategori()) + "\","
-                + "\"harga\":"
-                + produk.getHargaJual().toPlainString() + ","
-                + "\"kualitas\":\""
-                + escape(produk.getKualitas()) + "\","
-                + "\"satuan\":\""
-                + escape(produk.getSatuan()) + "\","
-                + "\"fotoPath\":\""
-                + escape(produk.getFotoPath()) + "\""
+                + "\"namaProduk\":\"" + escape(produk.getNamaProduk()) + "\","
+                + "\"kategori\":\"" + escape(produk.getKategori()) + "\","
+                + "\"harga\":" + produk.getHargaJual().toPlainString() + ","
+                + "\"kualitas\":\"" + escape(produk.getKualitas()) + "\","
+                + "\"satuan\":\"" + escape(produk.getSatuan()) + "\","
+                + "\"fotoPath\":\"" + escape(produk.getFotoPath()) + "\""
                 + "}";
     }
 
@@ -1436,15 +1120,11 @@ public class ApiServer {
     // AMBIL ID PRODUK
     // =========================================
 
-    private static long ambilId(
-            HttpExchange exchange
-    ) {
+    private static long ambilId(HttpExchange exchange) {
 
-        String path =
-                exchange.getRequestURI().getPath();
+        String path = exchange.getRequestURI().getPath();
 
-        String[] bagian =
-                path.split("/");
+        String[] bagian = path.split("/");
 
         if (bagian.length < 4) {
             throw new IllegalArgumentException(
@@ -1453,11 +1133,8 @@ public class ApiServer {
         }
 
         try {
-
             return Long.parseLong(bagian[3]);
-
         } catch (NumberFormatException e) {
-
             throw new IllegalArgumentException(
                     "ID produk tidak valid."
             );
@@ -1487,14 +1164,13 @@ public class ApiServer {
             String key
     ) {
 
-        String pola =
-                "\"" + Pattern.quote(key)
+        String pola = "\"" + java.util.regex.Pattern.quote(key)
                 + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"";
 
-        Pattern pattern =
-                Pattern.compile(pola);
+        java.util.regex.Pattern pattern =
+                java.util.regex.Pattern.compile(pola);
 
-        Matcher matcher =
+        java.util.regex.Matcher matcher =
                 pattern.matcher(json);
 
         if (!matcher.find()) {
@@ -1518,18 +1194,16 @@ public class ApiServer {
             String key
     ) {
 
-        String pola =
-                "\"" + Pattern.quote(key)
+        String pola = "\"" + java.util.regex.Pattern.quote(key)
                 + "\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?)";
 
-        Pattern pattern =
-                Pattern.compile(pola);
+        java.util.regex.Pattern pattern =
+                java.util.regex.Pattern.compile(pola);
 
-        Matcher matcher =
+        java.util.regex.Matcher matcher =
                 pattern.matcher(json);
 
         if (!matcher.find()) {
-
             throw new IllegalArgumentException(
                     "Field angka tidak ditemukan: " + key
             );
@@ -1575,39 +1249,25 @@ public class ApiServer {
     }
 
     // =========================================
-    // AMBIL TOKEN OPSIONAL
-    // =========================================
-
-    private static String ambilTokenOpsional(
-            HttpExchange exchange
-    ) {
-
-        String authorization =
-                exchange.getRequestHeaders()
-                        .getFirst("Authorization");
-
-        if (authorization == null
-                || !authorization.startsWith("Bearer ")) {
-            return null;
-        }
-
-        String token =
-                authorization.substring(7).trim();
-
-        return token.isEmpty() ? null : token;
-    }
-
-    // =========================================
     // AMBIL TOKEN
     // =========================================
+
+    private static String ambilTokenOpsional(HttpExchange exchange) {
+        String authorization = exchange.getRequestHeaders()
+                .getFirst("Authorization");
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            return null;
+        }
+        String token = authorization.substring(7).trim();
+        return token.isEmpty() ? null : token;
+    }
 
     private static String ambilToken(
             HttpExchange exchange
     ) {
 
-        String authorization =
-                exchange.getRequestHeaders()
-                        .getFirst("Authorization");
+        String authorization = exchange.getRequestHeaders()
+                .getFirst("Authorization");
 
         if (authorization == null
                 || !authorization.startsWith("Bearer ")) {
@@ -1621,17 +1281,11 @@ public class ApiServer {
     // CORS
     // =========================================
 
-    private static void addCors(
-            HttpExchange exchange
-    ) {
+    private static void addCors(HttpExchange exchange) {
 
-        Headers headers =
-                exchange.getResponseHeaders();
+        Headers headers = exchange.getResponseHeaders();
 
-        headers.set(
-                "Access-Control-Allow-Origin",
-                "*"
-        );
+        headers.set("Access-Control-Allow-Origin", "*");
 
         headers.set(
                 "Access-Control-Allow-Methods",
@@ -1662,7 +1316,6 @@ public class ApiServer {
         )) {
 
             exchange.sendResponseHeaders(204, -1);
-
             exchange.close();
 
             return true;
@@ -1681,8 +1334,9 @@ public class ApiServer {
             String body
     ) throws IOException {
 
-        byte[] bytes =
-                body.getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = body.getBytes(
+                StandardCharsets.UTF_8
+        );
 
         exchange.sendResponseHeaders(
                 status,
@@ -1690,7 +1344,6 @@ public class ApiServer {
         );
 
         exchange.getResponseBody().write(bytes);
-
         exchange.close();
     }
 }

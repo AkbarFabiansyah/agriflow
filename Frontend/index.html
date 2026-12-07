@@ -28,6 +28,7 @@
         <button class="nav-link" data-page="pembayaran"><span>▣</span> Pembayaran</button>
         <button class="nav-link" data-page="pengguna"><span>♙</span> Pengguna</button>
         <button class="nav-link" data-page="laporan"><span>▧</span> Laporan</button>
+        <button class="nav-link" data-page="ai"><span>✦</span> Asisten AI</button>
       </nav>
       <div class="sidebar-bottom">
         <div class="help-card"><div class="help-icon">✦</div><b>Butuh bantuan?</b><p>Kelola pertanian lebih mudah bersama AgriFlow.</p><a href="mailto:support@agriflow.local">Hubungi support ↗</a></div>
@@ -66,41 +67,5 @@
     <div class="modal"><div class="modal-head"><h3 id="modalTitle">Tambah Data</h3><button class="close-modal" id="closeModal">×</button></div><form id="dataForm"><div id="formFields" class="form-grid"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelModal">Batal</button><button class="btn btn-primary" type="submit">Simpan Data</button></div></form></div>
   </div>
   <script type="module" src="js/app.js"></script>
-
-<!-- AGRIFLOW AI CHATBOT -->
-<div id="aiAssistant" class="ai-assistant hidden">
-    <button id="aiToggle" class="ai-toggle" type="button">
-        ✦ AgriFlow AI
-    </button>
-
-    <section id="aiPanel" class="ai-panel hidden" aria-label="AgriFlow AI">
-        <header class="ai-header">
-            <div>
-                <strong>AgriFlow AI</strong>
-                <small>Asisten Pertanian</small>
-            </div>
-            <button id="aiClose" type="button" aria-label="Tutup">×</button>
-        </header>
-
-        <div id="aiMessages" class="ai-messages" aria-live="polite">
-            <div class="ai-message ai-bot">
-                Halo! Saya AgriFlow AI. Ada yang bisa saya bantu seputar pertanian?
-            </div>
-        </div>
-
-        <form id="aiForm" class="ai-form">
-            <input
-                id="aiInput"
-                type="text"
-                placeholder="Tulis pertanyaan..."
-                maxlength="2000"
-                autocomplete="off"
-                required
-            >
-            <button type="submit">Kirim</button>
-        </form>
-    </section>
-</div>
-
 </body>
 </html>

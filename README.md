@@ -88,3 +88,51 @@ Untuk Netlify + Render, ubah `API_URL` frontend menjadi URL backend Render. Data
 - Riwayat pesanan prototipe tersimpan di localStorage browser berdasarkan ID akun.
 
 **Catatan:** Keranjang dan riwayat pesanan pada pembaruan ini masih tersimpan di browser (localStorage), belum menjadi transaksi persisten di database/server. Untuk penggunaan multi-perangkat dan agar Admin/Petani dapat melihat pesanan Konsumen, tahap berikutnya adalah membuat API pesanan, detail pesanan, pembayaran, dan migrasi tabel SQLite.
+
+
+---
+
+## Deploy AgriFlow (Frontend Netlify + Backend Render)
+
+This project keeps the existing Java backend, SQLite database, and static HTML/CSS/JavaScript frontend.
+
+### 1. Deploy backend to Render
+
+1. Push the project repository to GitHub, including `Dockerfile`, `render.yaml`, and `database/agriflow-demo.db`.
+2. In Render, create a **Blueprint** from the repository, or create a Docker Web Service using the repository's root `Dockerfile`.
+3. Use the **Free** plan for a coursework demo.
+4. Add these Environment variables in the Render service:
+   - `GEMINI_API_KEY`: your Gemini API key (secret; do not commit it to GitHub).
+   - `GEMINI_MODEL`: `gemini-3.8-flash`.
+   - `AGRIFLOW_ADMIN_EMAIL`: the admin email you choose.
+   - `AGRIFLOW_ADMIN_PASSWORD`: a strong admin password you choose.
+5. Wait for the service to deploy. Test `https://YOUR-RENDER-SERVICE.onrender.com/api/health`.
+   The response should include `"status":"ok"` and `"aiConfigured":true`.
+
+The backend uses `PORT` supplied by Render and binds to `0.0.0.0`.
+
+### 2. Connect the frontend to Render
+
+After Render gives you the backend URL, open `Frontend/js/app.js` and replace:
+
+`https://URL-BACKEND-RENDER-KAMU.onrender.com/api`
+
+with:
+
+`https://YOUR-RENDER-SERVICE.onrender.com/api`
+
+Commit and push the change to GitHub.
+
+### 3. Deploy frontend to Netlify
+
+1. Create a new Netlify site from the same GitHub repository.
+2. Netlify reads `netlify.toml`; the site root is `Frontend`.
+3. Deploy the site and open its `netlify.app` URL.
+4. Log in and open **Asisten AI** to test the Gemini integration.
+
+### Demo database and free-tier notes
+
+- `database/agriflow-demo.db` is a clean database seed containing the existing table structure but no copied user accounts or personal records. The backend creates the initial admin account from the Render environment variables.
+- The original local database and backup databases remain excluded from Git.
+- Render Free uses an ephemeral filesystem and can spin down after 15 minutes without traffic. Changes to SQLite data and uploaded product photos can be lost after a restart, spin-down, or redeploy. This setup is for a coursework demo, not durable production data.
+- The Gemini API key stays on the backend in Render Environment variables; it is never placed in frontend JavaScript.
