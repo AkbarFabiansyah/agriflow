@@ -1,3 +1,4 @@
+
 # Build Java backend
 FROM eclipse-temurin:21-jdk AS build
 WORKDIR /app
@@ -9,19 +10,19 @@ RUN mkdir -p out \
     && find src -name "*.java" -print0 \
        | xargs -0 javac -encoding UTF-8 -cp lib/sqlite-jdbc.jar -d out
 
-# Small runtime image
+# Runtime
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 
 COPY --from=build /app/out ./out
 COPY Backend/lib/sqlite-jdbc-3.54.1.0.jar ./lib/sqlite-jdbc.jar
-COPY database/agriflow-demo.db ./database/agriflow.db
+COPY database/agriflow-demo.db ./database/agriflow-demo.db
 
 ENV HOST=0.0.0.0
-ENV AGRIFLOW_DB_PATH=/app/database/agriflow.db
+ENV AGRIFLOW_DB_PATH=/tmp/agriflow.db
 ENV AGRIFLOW_UPLOAD_DIR=/tmp/agriflow-uploads
 ENV GEMINI_MODEL=gemini-3.8-flash
 
 EXPOSE 10000
 
-CMD ["java", "-Xms32m", "-Xmx128m", "-XX:MaxMetaspaceSize=64m", "-XX:ReservedCodeCacheSize=24m", "-XX:+UseSerialGC", "-Xss256k", "-cp", "out:lib/sqlite-jdbc.jar", "agriflow.api.ApiServer"]
+CMD ["sh", "-c", "mkdir -p /tmp/agriflow-uploads && cp /app/database/agriflow-demo.db /tmp/agriflow.db && exec java -Xms32m -Xmx128m -XX:MaxMetaspaceSize=64m -XX:ReservedCodeCacheSize=24m -XX:+UseSerialGC -Xss256k -cp out:lib/sqlite-jdbc.jar agriflow.api.ApiServer"]
