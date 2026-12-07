@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AgriFlow — Smart Agriculture Management</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <div class="brand-mark">A</div>
+        <div><strong>AgriFlow</strong><small>SMART AGRICULTURE</small></div>
+      </div>
+      <div class="workspace-label">WORKSPACE</div>
+      <nav class="nav-menu">
+        <button class="nav-link active" data-page="dashboard"><span>▦</span> Dashboard</button>
+        <button class="nav-link" data-page="produk"><span>▤</span> Produk</button>
+        <button class="nav-link" data-page="keranjang"><span>🛒</span> Keranjang Belanja</button>
+        <button class="nav-link" data-page="panen"><span>♧</span> Data Panen</button>
+        <button class="nav-link" data-page="gudang"><span>▥</span> Gudang & Stok</button>
+        <button class="nav-link" data-page="pesanan"><span>🛒</span> Pesanan</button>
+        <button class="nav-link" data-page="distribusi"><span>⇢</span> Distribusi</button>
+        <button class="nav-link" data-page="pembayaran"><span>▣</span> Pembayaran</button>
+        <button class="nav-link" data-page="pengguna"><span>♙</span> Pengguna</button>
+        <button class="nav-link" data-page="laporan"><span>▧</span> Laporan</button>
+        <button class="nav-link" data-page="ai"><span>✦</span> Asisten AI</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="help-card"><div class="help-icon">✦</div><b>Butuh bantuan?</b><p>Kelola pertanian lebih mudah bersama AgriFlow.</p><a href="mailto:support@agriflow.local">Hubungi support ↗</a></div>
+        <div class="profile-mini">
+  <div class="avatar">AF</div>
+
+  <div class="profile-info">
+    <b id="sidebarUser">Admin AgriFlow</b>
+    <small id="sidebarRole">Administrator</small>
+  </div>
+
+  <button
+    id="logoutBtn"
+    class="logout-button"
+    type="button"
+    title="Keluar dari AgriFlow"
+  >
+    <span>↪</span>
+    <span>Keluar</span>
+  </button>
+</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <button class="mobile-menu" id="mobileMenu">☰</button>
+        <div><div class="breadcrumb">Workspace <span>/</span> <b id="breadcrumb">Dashboard</b></div><div class="page-heading" id="pageHeading">Dashboard Overview</div></div>
+        <div class="top-actions"><div class="date-chip" id="todayDate"></div><button class="icon-button" title="Notifikasi">♧<i></i></button><div class="avatar">AF</div></div>
+      </header>
+      <section class="content" id="content"></section>
+      <footer>© 2026 AgriFlow · Smart Agriculture Management System</footer>
+    </main>
+  </div>
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal"><div class="modal-head"><h3 id="modalTitle">Tambah Data</h3><button class="close-modal" id="closeModal">×</button></div><form id="dataForm"><div id="formFields" class="form-grid"></div><div class="modal-actions"><button type="button" class="btn btn-light" id="cancelModal">Batal</button><button class="btn btn-primary" type="submit">Simpan Data</button></div></form></div>
+  </div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
