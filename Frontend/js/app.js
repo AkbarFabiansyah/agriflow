@@ -18,7 +18,7 @@ const IS_LOCAL =
 
 const API_URL = IS_LOCAL
   ? "http://127.0.0.1:8090/api"
-  : "https://URL-BACKEND-RENDER-KAMU.onrender.com/api";
+  : "https://agriflow.hostless.app/api";
 
 class AgriFlowApp {
 
